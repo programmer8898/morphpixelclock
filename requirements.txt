@@ -1,0 +1,12 @@
+# LED Matrix Library
+rgbmatrix
+
+# Web Framework
+Flask>=2.0.0
+
+# HTTP Client for Weather API
+aiohttp>=3.8.0
+
+# I2C Sensors
+smbus2
+adafruit-circuitpython-bh1750

@@ -1,0 +1,49 @@
+# Morph Pixel Clock — .gitignore
+
+# Secrets & Sensitive Data
+config.json
+ledclock/secrets/
+.ssh/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+*.egg
+.Python
+env/
+venv/
+.venv/
+
+# IDE & Editors
+.vscode/
+.idea/
+.qodo/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# External Dependencies (install separately)
+rpi-rgb-led-matrix/
+
+# Development / Testing
+mock_modules/
+dev_entry.py
+dev.sh
+
+# Personal Notes & Backups
+imp commands.txt
+*.backup
+*.bak
+
+# Sync/Deployment (contains internal IP & paths)
+sync_ledclock.ps1
+
+# Generated / Temp
+jsonresponse.txt
+weatherapijsonresponse.txt

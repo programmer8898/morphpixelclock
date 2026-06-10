@@ -1,0 +1,20 @@
+[Unit]
+Description=MORPH PIXEL CLOCK
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=3
+User=root
+WorkingDirectory=/home/pi/LEDCLOCK
+Environment=PATH=/home/pi/LEDCLOCK/.venv/bin
+ExecStart=/home/pi/LEDCLOCK/.venv/bin/python -m ledclock.main
+
+# Health check: systemd polls this every 30s to verify the web server is alive
+# Requires systemd v247+ (Raspberry Pi OS Bookworm supports this)
+ExecHealthCheck=/usr/bin/curl -sf -o /dev/null http://127.0.0.1:5000/api/health
+
+[Install]
+WantedBy=multi-user.target
