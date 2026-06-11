@@ -5,6 +5,7 @@ creating a living clock experience that reflects the natural progression
 of time.
 """
 
+import time as _time
 from datetime import datetime
 from typing import Tuple
 
@@ -253,6 +254,62 @@ def get_ambient_date_color_now() -> Tuple[int, int, int]:
     """
     time_color = get_ambient_time_color_now()
     return get_ambient_date_color_from_time(time_color)
+
+
+def hsv_to_rgb(h: float, s: float, v: float) -> Tuple[int, int, int]:
+    """Convert HSV (0-1 range) to RGB (0-255).
+
+    Args:
+        h: Hue 0-1 (wraps around: red→yellow→green→cyan→blue→magenta→red)
+        s: Saturation 0-1
+        v: Value (brightness) 0-1
+
+    Returns:
+        RGB tuple (r, g, b) with values 0-255
+    """
+    h = h % 1.0
+    hi = int(h * 6)
+    f = h * 6 - hi
+    p = v * (1 - s)
+    q = v * (1 - f * s)
+    t = v * (1 - (1 - f) * s)
+
+    if hi == 0:
+        r, g, b = v, t, p
+    elif hi == 1:
+        r, g, b = q, v, p
+    elif hi == 2:
+        r, g, b = p, v, t
+    elif hi == 3:
+        r, g, b = p, q, v
+    elif hi == 4:
+        r, g, b = t, p, v
+    else:
+        r, g, b = v, p, q
+
+    return (int(r * 255), int(g * 255), int(b * 255))
+
+
+def get_animating_time_colors(num_colors: int = 6) -> list[Tuple[int, int, int]]:
+    """Generate per-digit animating colors cycling through the hue wheel.
+
+    Each subsequent digit gets a hue offset so the colours spread across
+    the spectrum like a rainbow wave.  The entire wave rotates slowly
+    over time so the colours appear to move continuously.
+
+    Args:
+        num_colors: How many colours to generate (default 6 = one per digit)
+
+    Returns:
+        List of (r, g, b) tuples, one per digit
+    """
+    # One full hue rotation every 25 seconds — smooth but noticeable
+    base_hue = (_time.time() * 0.04) % 1.0
+    colors = []
+    for i in range(num_colors):
+        hue = (base_hue + i / num_colors) % 1.0
+        colors.append(hsv_to_rgb(hue, 0.85, 1.0))
+    return colors
 
 
 # Color palette reference for documentation

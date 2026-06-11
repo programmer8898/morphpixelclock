@@ -30,23 +30,89 @@ class FontSet:
     notification: FontEntry = field(default_factory=FontEntry)
 
 
-# Font file mappings
+# All available BDF font files from the rpi-rgb-led-matrix library
+# (keys are the canonical short names used throughout the codebase)
 FONT_FILES = {
+    "10x20": "rpi-rgb-led-matrix/fonts/10x20.bdf",
     "9x18": "rpi-rgb-led-matrix/fonts/9x18.bdf",
+    "9x18B": "rpi-rgb-led-matrix/fonts/9x18B.bdf",
+    "9x15": "rpi-rgb-led-matrix/fonts/9x15.bdf",
+    "9x15B": "rpi-rgb-led-matrix/fonts/9x15B.bdf",
+    "8x13": "rpi-rgb-led-matrix/fonts/8x13.bdf",
+    "8x13B": "rpi-rgb-led-matrix/fonts/8x13B.bdf",
+    "8x13O": "rpi-rgb-led-matrix/fonts/8x13O.bdf",
+    "7x14": "rpi-rgb-led-matrix/fonts/7x14.bdf",
+    "7x14B": "rpi-rgb-led-matrix/fonts/7x14B.bdf",
     "7x13": "rpi-rgb-led-matrix/fonts/7x13.bdf",
+    "7x13B": "rpi-rgb-led-matrix/fonts/7x13B.bdf",
+    "7x13O": "rpi-rgb-led-matrix/fonts/7x13O.bdf",
+    "6x13": "rpi-rgb-led-matrix/fonts/6x13.bdf",
+    "6x13B": "rpi-rgb-led-matrix/fonts/6x13B.bdf",
+    "6x13O": "rpi-rgb-led-matrix/fonts/6x13O.bdf",
+    "6x12": "rpi-rgb-led-matrix/fonts/6x12.bdf",
     "6x10": "rpi-rgb-led-matrix/fonts/6x10.bdf",
-    "5x8": "rpi-rgb-led-matrix/fonts/5x7.bdf",
+    "6x9": "rpi-rgb-led-matrix/fonts/6x9.bdf",
+    "5x8": "rpi-rgb-led-matrix/fonts/5x8.bdf",
+    "5x7": "rpi-rgb-led-matrix/fonts/5x7.bdf",
     "4x6": "rpi-rgb-led-matrix/fonts/4x6.bdf",
 }
 
-# Font metrics (char_width, char_height)
+# Font metrics (char_width, char_height) — nominal pixel dimensions
 FONT_METRICS = {
+    "10x20": (10, 20),
     "9x18": (9, 18),
+    "9x18B": (9, 18),
+    "9x15": (9, 15),
+    "9x15B": (9, 15),
+    "8x13": (8, 13),
+    "8x13B": (8, 13),
+    "8x13O": (8, 13),
+    "7x14": (7, 14),
+    "7x14B": (7, 14),
     "7x13": (7, 13),
+    "7x13B": (7, 13),
+    "7x13O": (7, 13),
+    "6x13": (6, 13),
+    "6x13B": (6, 13),
+    "6x13O": (6, 13),
+    "6x12": (6, 12),
     "6x10": (6, 10),
-    "5x8": (5, 7),
+    "6x9": (6, 9),
+    "5x8": (5, 8),
+    "5x7": (5, 7),
     "4x6": (4, 6),
 }
+
+# ---------------------------------------------------------------------------
+# Font families + size tiers  (new in v2 UI)
+# ---------------------------------------------------------------------------
+# Each family maps {size_tier: canonical_font_name}.
+# Used for the two-part UI selector (family + size) and for resolving the
+# actual BDF font to load.
+FONT_FAMILIES: dict[str, dict[str, str]] = {
+    "standard": {
+        "large": "10x20",
+        "medium": "8x13",
+    },
+    "compact": {
+        "large": "9x18",
+        "medium": "7x13",
+    },
+    "bold": {
+        "large": "9x18B",
+        "medium": "7x13B",
+    },
+    "italic": {
+        "large": "8x13O",
+        "medium": "7x13O",
+    },
+}
+
+# Reverse lookup: font_name → (family, size)
+_FONT_NAME_TO_TIER: dict[str, tuple[str, str]] = {}
+for _family, _sizes in FONT_FAMILIES.items():
+    for _size, _font_name in _sizes.items():
+        _FONT_NAME_TO_TIER[_font_name] = (_family, _size)
 
 
 class FontSize(Enum):
@@ -71,22 +137,22 @@ FONT_TIER_MAPPING = {
 
 class FontLoader:
     """Handles font loading and caching."""
-    
+
     @staticmethod
     def load_font(font_name: str, fallback: str = "9x18") -> graphics.Font:
         """
         Load a font by name.
-        
+
         Args:
             font_name: Name of the font to load
             fallback: Fallback font name if loading fails
-            
+
         Returns:
             Loaded Font object
         """
         font_file = FONT_FILES.get(font_name, FONT_FILES[fallback])
         font = graphics.Font()
-        
+
         try:
             font.LoadFont(font_file)
             logging.info(f"Loaded font: {font_file}")
@@ -96,7 +162,7 @@ class FontLoader:
             fallback_file = FONT_FILES[fallback]
             font.LoadFont(fallback_file)
             return font
-    
+
     @staticmethod
     def get_font_metrics(font_name: str) -> FontMetrics:
         """Get metrics for a concrete font name."""
@@ -104,7 +170,58 @@ class FontLoader:
         return FontMetrics(char_width=char_width, char_height=char_height)
 
     # ------------------------------------------------------------------
-    # Logical tier helpers (LARGE / MEDIUM / SMALL)
+    # Font family / size helpers (v2 UI)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def resolve_font_name(family: str, size: str) -> str:
+        """Resolve (family, size) into a concrete BDF font name.
+
+        Args:
+            family: Font family, e.g. "standard", "bold", "compact", "italic"
+            size:    Size tier, e.g. "large" or "medium"
+
+        Returns:
+            Canonical font name (e.g. "10x20"), or "morphing" if the
+            family is "morphing".
+        """
+        if family == "morphing":
+            return "morphing"
+        sizes = FONT_FAMILIES.get(family)
+        if sizes is None:
+            logging.warning("Unknown font family '%s', falling back to standard/large", family)
+            return "10x20"
+        return sizes.get(size, "10x20")
+
+    @staticmethod
+    def infer_family_size(font_name: str) -> tuple[str, str]:
+        """Reverse-lookup: font_name → (family, size).
+
+        If the font_name is not part of any registered family, returns
+        ("standard", "large") as a safe fallback.
+        """
+        if font_name == "morphing":
+            return ("morphing", "large")
+        result = _FONT_NAME_TO_TIER.get(font_name)
+        if result is not None:
+            return result
+        # Try to find the closest match by size
+        metrics = FONT_METRICS.get(font_name)
+        if metrics:
+            _, h = metrics
+            for family, sizes in FONT_FAMILIES.items():
+                for size_tier, fn in sizes.items():
+                    if fn == font_name:
+                        return (family, size_tier)
+            # If not found, guess by height
+            if h >= 15:
+                return ("standard", "large")
+            else:
+                return ("standard", "medium")
+        return ("standard", "large")
+
+    # ------------------------------------------------------------------
+    # Logical tier helpers (LARGE / MEDIUM / SMALL) — legacy
     # ------------------------------------------------------------------
 
     @staticmethod

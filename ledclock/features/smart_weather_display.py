@@ -228,18 +228,20 @@ class SmartWeatherDisplay:
         status_message = self._get_weather_status_message(settings)
         item = None if status_message else self.get_current_display_item(settings)
 
+        current_brightness = getattr(self.matrix, "brightness", 100)
+
         if status_message:
             left_text, right_text = status_message, ""
             left_color = right_color = graphics.Color(255, 255, 0)
-            draw_hash = ("status", status_message)
+            draw_hash = ("status", status_message, current_brightness)
         elif item:
             left_text, right_text = item
             left_color = self._get_target_color(left_text, settings)
             right_color = self._get_target_color(right_text, settings) if right_text else left_color
             current_index = self._current_cycle % len(self._cached_display_items) if self._cached_display_items else 0
-            draw_hash = (current_index, left_text, right_text, left_color.red, left_color.green, left_color.blue, right_color.red, right_color.green, right_color.blue)
+            draw_hash = (current_index, left_text, right_text, left_color.red, left_color.green, left_color.blue, right_color.red, right_color.green, right_color.blue, current_brightness)
         else:
-            draw_hash = ("empty",)
+            draw_hash = ("empty", current_brightness)
 
         if self._last_draw_hash == draw_hash: return
         self._last_draw_hash = draw_hash
@@ -249,7 +251,7 @@ class SmartWeatherDisplay:
 
         if not status_message and not item: return
 
-        y = header_area.y0 + (header_area.height + self.font_metrics.char_height) // 2
+        y = header_area.y0 + (header_area.height + self.font_metrics.char_height) // 2 - 2
 
         if not right_text:
             text_width = self.text_renderer.measure_text_width(left_text, self.font)

@@ -44,15 +44,26 @@ class ClockSettings:
     time_color_g: int = 255  # Green component (0-255)
     time_color_b: int = 255  # Blue component (0-255)
     time_ambient_mode: bool = False  # Enable ambient color mode (time-based colors)
-    date_ambient_mode: bool = False  # Enable ambient color mode for date (derived from time color)
+    date_color_mode: str = "match_time"  # "match_time" | "ambient" | "rainbow" | "solid"
+    date_color_animating: bool = False  # (legacy, use date_color_mode) Enable animated rainbow for date
+    time_color_animating: bool = False  # Enable animated rainbow cycling through hue wheel
+    date_ambient_mode: bool = False  # (legacy, use date_color_mode) Enable ambient color mode for date
     date_color_r: int = 255  # Red component (0-255) - used when ambient mode is disabled
     date_color_g: int = 255  # Green component (0-255) - used when ambient mode is disabled
     date_color_b: int = 255  # Blue component (0-255) - used when ambient mode is disabled
     
+    # Notification colour mode
+    notif_color_mode: str = "match_time_dimmed"  # "match_time_dimmed" | "ambient" | "rainbow" | "solid"
+    notif_color_r: int = 255
+    notif_color_g: int = 255
+    notif_color_b: int = 255
+    
     show_seconds: bool = True  # Show/hide seconds in time display
 
-    # Font settings (not exposed in UI)
-    time_font: str = "morphing"  # Time font: morphing
+    # Font settings
+    time_font: str = "morphing"  # Resolved font name (e.g. "10x20", "morphing")
+    time_font_family: str = "morphing"  # Font family ("morphing", "standard", "compact", "bold", "italic")
+    time_font_size: str = "large"  # Size tier: "large" or "medium"
     date_font: str = "7x13"  # Date font: 7x13
     
     # Date scroll settings
@@ -91,7 +102,7 @@ class ClockSettings:
     # Weather settings (shared header band with temp/humidity)
     # Duration for each smart weather line in the header rotation (seconds)
     smart_weather_duration: float = 5.0
-    weather_enabled: bool = False                # Show/hide weather status text (disabled until API configured)
+    weather_enabled: bool = True                 # Show/hide weather status text (enabled by default; safe to keep on since weather manager gracefully handles missing API keys with no output)
     weather_text: str = ""                       # Weather text from API (e.g., "Clouds")
     weather_description: str = ""                # Detailed weather description (e.g., "scattered clouds")
     feels_like: Optional[float] = None           # Feels like temperature

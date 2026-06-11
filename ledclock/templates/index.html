@@ -38,6 +38,7 @@
         <h3>📑 Quick Navigation</h3>
         <div class="nav-buttons">
           <button type="button" class="nav-btn" onclick="scrollToSection('time-settings')">⏰ Time</button>
+          <button type="button" class="nav-btn" onclick="scrollToSection('color-settings')">🎨 Colors</button>
           <button type="button" class="nav-btn" onclick="scrollToSection('date-settings')">📅 Date</button>
           <button type="button" class="nav-btn" onclick="scrollToSection('weather-settings')">🌤️ Weather</button>
           <button type="button" class="nav-btn" onclick="scrollToSection('event-settings')">🎉 Events</button>
@@ -67,15 +68,18 @@
               </div>
               
               <div class="field">
-                <label for="time_font">Time Font</label>
-                <div class="font-size-selector">
-                  <select id="time_font">
-                    <option value="morphing">Morphing (Animated)</option>
-                    <option value="9x18">Extra Large (9x18)</option>
-                    <option value="7x13">Large (7x13)</option>
-                    <option value="6x10">Medium (6x10)</option>
-                    <option value="5x8">Small (5x8)</option>
-                    <option value="4x6">Tiny (4x6)</option>
+                <label>Time Font</label>
+                <div class="font-family-selector">
+                  <select id="time_font_family" class="family-select">
+                    <option value="morphing">⚡ Morphing</option>
+                    <option value="standard">Standard</option>
+                    <option value="compact">Compact</option>
+                    <option value="bold">Bold</option>
+                    <option value="italic">Italic</option>
+                  </select>
+                  <select id="time_font_size" class="size-select">
+                    <option value="large">Large</option>
+                    <option value="medium">Medium</option>
                   </select>
                   <!-- Morphing Animation Controls -->
                   <div id="morph-controls" style="display: none; margin-top: 0.75rem;">
@@ -110,22 +114,7 @@
                 </label>
               </div>
               
-              <div class="field">
-                <label>
-                  <input type="checkbox" id="time_ambient_mode" />
-                  Ambient Color Mode
-                </label>
-                <p>✨ Automatically change time color based on hour of day</p>
-              </div>
-              
-              <div class="field" id="time_color_field">
-                <label>Time Color</label>
-                <div class="color-picker">
-                  <input type="color" id="time_color" value="#ffffff" />
-                  <span id="time_color_preview" class="color-preview" style="background: #ffffff; color: #000;">Time</span>
-                </div>
-                <p>Used when Ambient Mode is OFF</p>
-              </div>
+              <!-- Time color controls moved to 🎨 Colors & Appearance section below -->
             </div>
             
             <!-- Beep Settings Subsection -->
@@ -211,13 +200,7 @@
                 </select>
               </div>
               
-              <div class="field">
-                <label>
-                  <input type="checkbox" id="date_ambient_mode" />
-                  Ambient Color Mode
-                </label>
-                <p>✨ Automatically change date color to match time's ambient theme</p>
-              </div>
+              <!-- Date color controls moved to 🎨 Colors & Appearance section below -->
               
               <div class="field">
                 <label for="date_scroll_direction">Date Scroll Direction</label>
@@ -228,14 +211,7 @@
                 <p>How the date text scrolls when it's wider than the display</p>
               </div>
               
-              <div class="field" id="date_color_field">
-                <label>Date Color</label>
-                <div class="color-picker">
-                  <input type="color" id="date_color" value="#ffffff" />
-                  <span id="date_color_preview" class="color-preview" style="background: #ffffff; color: #000;">Date</span>
-                </div>
-                <p>Used when Ambient Mode is OFF</p>
-              </div>
+              <!-- Date color controls moved to 🎨 Colors & Appearance section below -->
             </div>
           </div>
         </div>
@@ -567,6 +543,128 @@
           </div>
         </div>
 
+        <!-- 🎨 Colors & Appearance Section -->
+        <div class="section" id="color-settings">
+          <div class="section-header" onclick="toggleSection(this)">
+            <div class="section-title">🎨 Colors &amp; Appearance</div>
+            <div class="section-toggle">▼</div>
+          </div>
+          <div class="section-content">
+            
+            <!-- Time Colors -->
+            <div class="subsection">
+              <h3>⏰ Time Colors</h3>
+              <div class="field">
+                <label>Time Color Mode</label>
+                <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem;">
+                  <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-weight: normal;">
+                    <input type="radio" name="time_color_mode" value="ambient" id="time_mode_ambient" />
+                    ✨ Ambient Mode
+                    <span style="font-size: 0.8rem; opacity: 0.7;">Auto color by hour</span>
+                  </label>
+                  <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-weight: normal;">
+                    <input type="radio" name="time_color_mode" value="rainbow" id="time_mode_rainbow" />
+                    🎨 Rainbow Mode
+                    <span style="font-size: 0.8rem; opacity: 0.7;">Moving colours across digits</span>
+                  </label>
+                  <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-weight: normal;">
+                    <input type="radio" name="time_color_mode" value="solid" id="time_mode_solid" />
+                    🎯 Solid Color
+                    <span style="font-size: 0.8rem; opacity: 0.7;">Pick your own colour</span>
+                  </label>
+                </div>
+              </div>
+              <div class="field" id="time_color_field">
+                <label>Time Color (solid)</label>
+                <div class="color-picker">
+                  <input type="color" id="time_color" value="#ffffff" />
+                  <span id="time_color_preview" class="color-preview" style="background: #ffffff; color: #000;">Time</span>
+                </div>
+              </div>
+            </div>
+            
+            <!-- Date Colors -->
+            <div class="subsection">
+              <h3>📅 Date Colors</h3>
+              <div class="field">
+                <label>Date Color Mode</label>
+                <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem;">
+                  <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-weight: normal;">
+                    <input type="radio" name="date_color_mode" value="match_time" id="date_mode_match" />
+                    🔗 Match Time
+                    <span style="font-size: 0.8rem; opacity: 0.7;">Use same mode as time</span>
+                  </label>
+                  <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-weight: normal;">
+                    <input type="radio" name="date_color_mode" value="ambient" id="date_mode_ambient" />
+                    ✨ Ambient Mode
+                    <span style="font-size: 0.8rem; opacity: 0.7;">Derived from time theme</span>
+                  </label>
+                  <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-weight: normal;">
+                    <input type="radio" name="date_color_mode" value="rainbow" id="date_mode_rainbow" />
+                    🎨 Rainbow Mode
+                    <span style="font-size: 0.8rem; opacity: 0.7;">Moving colours across date</span>
+                  </label>
+                  <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-weight: normal;">
+                    <input type="radio" name="date_color_mode" value="solid" id="date_mode_solid" />
+                    🎯 Solid Color
+                    <span style="font-size: 0.8rem; opacity: 0.7;">Pick your own colour</span>
+                  </label>
+                </div>
+              </div>
+              <div class="field" id="date_color_field">
+                <label>Date Color (solid)</label>
+                <div class="color-picker">
+                  <input type="color" id="date_color" value="#ffffff" />
+                  <span id="date_color_preview" class="color-preview" style="background: #ffffff; color: #000;">Date</span>
+                </div>
+              </div>
+            </div>
+            
+            <!-- Notification Colors -->
+            <div class="subsection">
+              <h3>🔔 Notification Colors</h3>
+              <div class="field">
+                <label>Notification Color Mode</label>
+                <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem;">
+                  <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-weight: normal;">
+                    <input type="radio" name="notif_color_mode" value="match_time_dimmed" id="notif_mode_dimmed" />
+                    🔗 Match Time (dimmed)
+                    <span style="font-size: 0.8rem; opacity: 0.7;">Time colour with dimming (default)</span>
+                  </label>
+                  <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-weight: normal;">
+                    <input type="radio" name="notif_color_mode" value="ambient" id="notif_mode_ambient" />
+                    ✨ Ambient Mode
+                    <span style="font-size: 0.8rem; opacity: 0.7;">Ambient colours for notifications</span>
+                  </label>
+                  <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-weight: normal;">
+                    <input type="radio" name="notif_color_mode" value="rainbow" id="notif_mode_rainbow" />
+                    🎨 Rainbow Mode
+                    <span style="font-size: 0.8rem; opacity: 0.7;">Animated colours for notifications</span>
+                  </label>
+                  <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-weight: normal;">
+                    <input type="radio" name="notif_color_mode" value="solid" id="notif_mode_solid" />
+                    🎯 Solid Color
+                    <span style="font-size: 0.8rem; opacity: 0.7;">Pick your own colour</span>
+                  </label>
+                </div>
+              </div>
+              <div class="field" id="notif_color_field">
+                <label>Notification Color (solid)</label>
+                <div class="color-picker">
+                  <input type="color" id="notif_color" value="#ffffff" />
+                  <span id="notif_color_preview" class="color-preview" style="background: #ffffff; color: #000;">Notification</span>
+                </div>
+              </div>
+              <div class="field" id="notif_dim_field">
+                <label for="notif_dim_percent">Notification dimming (relative to time)</label>
+                <input type="range" id="notif_dim_percent" min="0" max="30" step="1" />
+                <span id="notif_dim_percent-value"></span>
+                <p>Notifications are drawn this many percent dimmer than the main time text</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- Display Settings Section -->
         <div class="section" id="display-settings">
           <div class="section-header" onclick="toggleSection(this)">
@@ -683,12 +781,7 @@
                   <input type="range" id="space_width_adjust" min="-5" max="5" />
                   <span id="space_width_adjust-value"></span>
                 </div>
-                <div class="field">
-                  <label for="notif_dim_percent">Notification dimming (relative to time)</label>
-                  <input type="range" id="notif_dim_percent" min="0" max="30" step="1" />
-                  <span id="notif_dim_percent-value"></span>
-                  <p>Notifications are drawn this many percent dimmer than the main time text</p>
-                </div>
+                <!-- Notification dimming moved to 🎨 Colors & Appearance section below -->
               </div>
             </div>
           </div>
@@ -773,6 +866,7 @@
         <button type="button" id="save-settings-btn">💾 Save Settings</button>
         <button type="button" id="reset-defaults">🔄 Reset Defaults</button>
         <button type="button" id="restart-clock">🔌 Restart Clock</button>
+        <button type="button" id="reboot-pi">🔄 Reboot Pi</button>
       </div>
     </div>
     

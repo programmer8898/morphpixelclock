@@ -62,6 +62,10 @@ class MorphingClock:
         self.flash_color = graphics.Color(255, 255, 255)  # Flash color (bright white)
         self.digits = []
         self._create_digits()
+        self._last_morph_time = 0.0  # Timestamp of the last morph step advance
+        # Colour for colons when per-digit colours are active (rainbow mode);
+        # falls back to the base ``color`` passed to ``draw()`` when not set.
+        self._colon_color = None
 
     def _create_digits(self):
         """Create the morphing digits in the correct positions.
@@ -142,17 +146,26 @@ class MorphingClock:
             for digit, char in zip(self.digits, mapped):
                 digit.m = matrix
                 digit.color = color
+                digit.flash_enabled = self.flash_enabled
+                digit.flash_color = self.flash_color
                 val = int(char)
                 if val != digit.Value() and not digit.is_morphing():
-                    # Brief white flash of target digit — non-blocking, persists in frame buffer
-                    if self.flash_enabled:
-                        for s in DIGIT_SEGMENTS[val]:
-                            digit._seg(s, self.flash_color)
                     # Start the morph animation (step-based, no sleep)
+                    # Flash is handled by morph_tick() step=-1 — one frame only
                     digit.Morph(val)
 
     def update(self):
-        """Advance all active morphs by one step (called each frame)."""
+        """Advance all active morphs by one step (called each frame).
+
+        Respects ``anim_speed``: waits at least ``anim_speed`` seconds
+        between morph steps so the speed slider actually controls how fast
+        the animation plays.
+        """
+        now = time.time()
+        if now - self._last_morph_time < self.anim_speed:
+            return  # Not enough time has passed since the last step
+        self._last_morph_time = now
+
         for digit in self.digits:
             digit.morph_tick()
 
@@ -169,11 +182,12 @@ class MorphingClock:
             if not digit.is_morphing():
                 digit.Draw()
 
-        # Draw colons
+        # Draw colons — use rainbow colour when per-digit colours are active
+        colon_color = self._colon_color or color
         self.colon1.matrix = matrix
-        self.colon1.color = color
+        self.colon1.color = colon_color
         self.colon2.matrix = matrix
-        self.colon2.color = color
+        self.colon2.color = colon_color
         self.colon1.draw()
         self.colon2.draw()
 
@@ -202,6 +216,24 @@ class MorphingClock:
 
         self._create_digits()
 
+    def set_per_digit_colors(self, colors: list):
+        """Set a different colour for each digit (animated / rainbow mode).
+
+        Also sets the colon colour from the middle digit so the colons
+        participate in the rainbow cycle rather than staying at the base
+        solid colour.
+
+        Args:
+            colors: List of 6 ``graphics.Color`` objects, one per digit,
+                    in right-to-left order (S1, S10, M1, M10, H1, H10).
+        """
+        for i, digit in enumerate(self.digits):
+            if i < len(colors):
+                digit.color = colors[i]
+        if colors:
+            # Use the middle digit's colour (index 2 = M10, near centre)
+            self._colon_color = colors[len(colors) // 2]
+
     def set_anim_speed(self, speed: float):
         """Update the animation frame delay for morphing."""
         self.anim_speed = max(0.001, min(0.1, speed))
@@ -216,17 +248,35 @@ class MorphingClock:
         """Set the flash color used at morph start."""
         self.flash_color = color
 
-    def opening_animation(self, matrix, color):
-        """Startup animation: morph all digits from 00:00:00 to current time."""
+    def opening_animation(self, matrix, color, per_digit_colors=None):
+        """Startup animation: morph all digits from 00:00:00 to current time.
+
+        Args:
+            matrix: RGB matrix to draw on.
+            color: Base colour for digits (used when ``per_digit_colors`` is
+                   not provided).
+            per_digit_colors: Optional list of 6 ``graphics.Color`` objects
+                              for rainbow / animated mode.
+        """
         from datetime import datetime
         from .formatters import format_time
 
         # Attach matrix/color and reset all digits to 0
-        for digit in self.digits:
+        for i, digit in enumerate(self.digits):
             digit.m = matrix
-            digit.color = color
+            digit.color = per_digit_colors[i] if (per_digit_colors and i < len(per_digit_colors)) else color
+            digit.flash_enabled = False  # No flash during opening sweep
             digit.clear_digit_area()
             digit.draw_static_digit(0)
+
+        # Also draw colons during opening animation
+        colon_color = per_digit_colors[len(per_digit_colors) // 2] if per_digit_colors else color
+        self.colon1.matrix = matrix
+        self.colon1.color = colon_color
+        self.colon2.matrix = matrix
+        self.colon2.color = colon_color
+        self.colon1.draw()
+        self.colon2.draw()
 
         # Get current time as HHMMSS digits
         now = datetime.now()
@@ -325,6 +375,9 @@ class Digit:
         self.stroke_width = max(1, stroke)
         self.anim = anim_speed
         self.black = graphics.Color(0, 0, 0)
+        # Flash state (set by MorphingClock.set_time before Morph is called)
+        self.flash_enabled = True
+        self.flash_color = graphics.Color(255, 255, 255)
         # Per-digit morph state
         self._morph = None  # {'target': int, 'old_value': int, 'step': int}
 
@@ -525,6 +578,10 @@ class Digit:
         from the old digit that are NOT in the target digit AND NOT animated
         by the morph function.  These would otherwise remain visible throughout
         the morph for stroke=2/3 and only pop away at draw_static_digit().
+
+        The flash is drawn by morph_tick() step=-1 so it lasts exactly one
+        frame (instead of persisting across the entire morph).  Step=0 erases
+        the flash and restores the old digit before the first morph sweep.
         """
         if new_value == self.v:
             return
@@ -540,7 +597,7 @@ class Digit:
         self._morph = {
             'target': new_value,
             'old_value': self.v,
-            'step': 0,
+            'step': -1 if self.flash_enabled else 0,
         }
 
     def _redraw_common_segments(self, old_val, target, exclude=None):
@@ -621,6 +678,22 @@ class Digit:
         target = m['target']
         step = m['step']
         old_val = m['old_value']
+
+        # --- Flash frame: draw target digit in flash color for ONE frame ---
+        if step == -1:
+            if self.flash_enabled:
+                for s in DIGIT_SEGMENTS[target]:
+                    self._seg(s, self.flash_color)
+            m['step'] = 0
+            return True
+
+        # --- Erase flash before first morph step ---
+        # Clear any remaining flash pixels and restore the old digit so the
+        # morph doesn't look white/grey throughout the animation.
+        if step == 0 and self.flash_enabled:
+            self.clear_digit_area()
+            for s in DIGIT_SEGMENTS[old_val]:
+                self._seg(s, self.color)
 
         # Dispatch one iteration of the per-digit morph function
         if target == 0:

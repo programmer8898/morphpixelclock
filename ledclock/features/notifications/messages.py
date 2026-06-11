@@ -39,7 +39,11 @@ def get_setting_notification(setting_name: str, old_value, new_value) -> Optiona
     if setting_name == "show_seconds":
         return "Seconds ON" if new_value else "Seconds OFF"
     if setting_name == "time_font":
-        return f"Time Font: {new_value.title()}"
+        return f"Time Font: {str(new_value).title()}"
+    if setting_name == "time_font_family":
+        return f"Font: {str(new_value).title()}"
+    if setting_name == "time_font_size":
+        return f"Size: {str(new_value).title()}"
     if setting_name == "morph_stroke_width":
         return f"Stroke Width: {new_value}"
     if setting_name == "morph_speed":

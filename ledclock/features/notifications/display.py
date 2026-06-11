@@ -80,6 +80,11 @@ class NotificationDisplay:
             )
             
             if needs_redraw:
+                # Reset scroll start when the text changes so each message
+                # starts scrolling from the right edge (not mid-scroll).
+                if display_text != self._previous_display_text:
+                    self.scroll_start_time = time.time()
+                    scroll_offset = 0
                 clear_rect(self.matrix, NOTIF_AREA)
                 self._previous_display_text = display_text
                 self._previous_scroll_offset = scroll_offset

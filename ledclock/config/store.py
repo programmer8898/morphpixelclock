@@ -84,7 +84,25 @@ class SettingsStore:
 
                 setattr(self._settings, key, new_value)
 
-    # Fields that change every frame / every sensor read — persist once, then exclude
+            # --- Font family/size migration ---
+            # If time_font is set to a concrete font but family/size are at
+            # defaults (morphing/large), infer the correct family+size.
+            self._migrate_time_font()
+
+    def _migrate_time_font(self):
+        """Infer time_font_family/time_font_size from the resolved time_font."""
+        from ..core.font_loader import FontLoader
+        s = self._settings
+        if s.time_font != "morphing" and s.time_font_family == "morphing":
+            family, size = FontLoader.infer_family_size(s.time_font)
+            s.time_font_family = family
+            s.time_font_size = size
+            logging.debug(
+                "Migrated time font: '%s' → family='%s', size='%s'",
+                s.time_font, family, size,
+            )
+
+    # Fields that are set dynamically — exclude from disk writes
     _TRANSIENT_FIELDS = {
         "indoor_temperature",
         "indoor_humidity",
@@ -119,16 +137,16 @@ class SettingsStore:
         Returns:
             True on success, False if the file could not be written.
         """
-        raw = asdict(self._settings)
-        for key in self._TRANSIENT_FIELDS:
-            raw.pop(key, None)
-        payload = json.dumps(raw, indent=2, sort_keys=True)
-        logging.debug("Saving settings to %s: %s", self._path, payload)
         try:
+            raw = asdict(self._settings)
+            for key in self._TRANSIENT_FIELDS:
+                raw.pop(key, None)
+            payload = json.dumps(raw, indent=2, sort_keys=True, default=str)
+            logging.debug("Saving settings to %s: %s", self._path, payload)
             self._path.write_text(payload, encoding="utf-8")
             return True
-        except (OSError, PermissionError) as exc:
-            logging.error("Failed to save settings to %s: %s", self._path, exc)
+        except Exception as exc:
+            logging.error("Failed to save settings to %s: %s", self._path, exc, exc_info=True)
             return False
 
     def save_locked(self) -> bool:
@@ -216,25 +234,28 @@ class SettingsStore:
 
             self.save()
             
-            # Queue notifications for setting changes
-            if changes:
-                self._queue_setting_notifications(changes)
-                # Pause rotating messages to give priority to setting notifications
-                if self._notification_manager:
-                    import random
-                    pause_duration = random.uniform(5.0, 10.0)
-                    self._notification_manager.pause_rotating_messages(pause_duration)
-                    logging.debug(f"Paused rotating messages for {pause_duration:.1f}s after settings change")
-            
-            # Re-initialize weather manager with new settings (if available)
+            # Post-save side effects (notifications, weather refresh) — never let
+            # errors here propagate; settings are already updated in memory and
+            # (best-effort) persisted to disk.
             try:
+                if changes:
+                    self._queue_setting_notifications(changes)
+                    if self._notification_manager:
+                        import random
+                        pause_duration = random.uniform(5.0, 10.0)
+                        self._notification_manager.pause_rotating_messages(pause_duration)
+                        logging.debug(
+                            "Paused rotating messages for %.1fs after settings change",
+                            pause_duration,
+                        )
+
+                # Re-initialize weather manager with new settings (if available)
                 if (self._notification_manager and
                         hasattr(self._notification_manager, "weather_manager") and
                         self._notification_manager.weather_manager):
                     wm = self._notification_manager.weather_manager
                     wm._update_service()
-                    
-                    # Force immediate weather fetch if weather-critical settings changed
+
                     changed_keys = {k for (k, _, _) in changes}
                     weather_keys = {
                         "weather_service",
@@ -247,7 +268,7 @@ class SettingsStore:
                         logging.info("Weather-related settings changed, triggering immediate fetch")
                         wm.force_update()
             except Exception:
-                logging.exception("Failed to refresh weather manager after settings update")
+                logging.exception("Non-critical error after settings save (notifications/weather)")
             
             return self._settings
     
@@ -328,6 +349,24 @@ class SettingsStore:
                         duration=2.5
                     )
         
+        # Consolidate font changes: if both time_font_family and time_font_size
+        # changed together, show a single combined notification.
+        changed_keys = {k for k, _, _ in changes}
+        if 'time_font_family' in changed_keys and 'time_font_size' in changed_keys:
+            family_new = next(v for (k, _, v) in changes if k == 'time_font_family')
+            size_new = next(v for (k, _, v) in changes if k == 'time_font_size')
+            processed_keys.add('time_font_family')
+            processed_keys.add('time_font_size')
+            processed_keys.add('time_font')  # JS also sends resolved time_font — skip redundant individual notification
+            self._notification_manager.queue_notification(
+                f"Font: {family_new.title()} · {size_new.title()}",
+                NotificationType.SETTING,
+                duration=2.5,
+                priority=4
+            )
+            logging.info(f"Queued consolidated font notification: {family_new.title()} · {size_new.title()}")
+        # If only one of the two changed (unusual), fall through to individual handling below.
+
         # Queue notifications for other changes
         for key, old_val, new_val in changes:
             if key in processed_keys:

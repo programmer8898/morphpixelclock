@@ -138,7 +138,8 @@ def create_api_routes(app) -> None:
 
     # Configure rate limits
     _limiter.set_limit("settings", 10, 60)        # 10 POSTs per minute
-    _limiter.set_limit("reboot", 2, 60)            # 2 reboots per minute
+    _limiter.set_limit("reboot", 2, 60)            # 2 Pi reboots per minute
+    _limiter.set_limit("restart_clock", 5, 60)      # 5 clock restarts per minute
     _limiter.set_limit("wifi_configure", 5, 60)    # 5 WiFi configs per minute
     _limiter.set_limit("wifi_forget", 5, 60)        # 5 forgets per minute
     _limiter.set_limit("weather_refresh", 3, 60)    # 3 weather refreshes per minute
@@ -320,7 +321,7 @@ def create_api_routes(app) -> None:
     @require_same_origin
     @rate_limit("reboot")
     def reboot_pi() -> Any:
-        """Reboot the Pi system."""
+        """Reboot the entire Pi system."""
         import subprocess
         import sys
         
@@ -334,6 +335,30 @@ def create_api_routes(app) -> None:
             return jsonify({"error": "Failed to initiate Pi reboot"}), 500
         except Exception as e:
             logging.error(f"Unexpected error: {e}")
+            return jsonify({"error": str(e)}), 500
+
+    @app.post("/api/restart-clock")
+    @require_same_origin
+    @rate_limit("restart_clock")
+    def restart_clock() -> Any:
+        """Restart only the ledclock service (does NOT reboot the Pi).
+
+        Uses subprocess.Popen (not .run) because systemctl restart will kill
+        the current process — we need to return the HTTP response *before*
+        the process is terminated.
+        """
+        import subprocess
+
+        try:
+            logging.info("Restarting ledclock service...")
+            subprocess.Popen(
+                ['/usr/bin/sudo', '/usr/bin/systemctl', 'restart', 'ledclock.service'],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            return jsonify({"message": "Clock service restart initiated"}), 200
+        except Exception as e:
+            logging.error(f"Unexpected error restarting clock: {e}")
             return jsonify({"error": str(e)}), 500
     
     @app.get("/api/wifi/scan")

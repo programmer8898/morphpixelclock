@@ -50,7 +50,18 @@ class Animations:
             time.sleep(0.4)
 
         self.matrix.Clear()
-        self.morphing_clock.opening_animation(self.matrix, time_color)
+
+        # Generate per-digit colours for rainbow mode so the opening "00:00:00"
+        # morphs through rainbow colours instead of the base solid colour.
+        per_digit = None
+        if (self.settings.time_color_animating
+                and not self.settings.time_ambient_mode):
+            from ..core.ambient_colors import get_animating_time_colors
+            rgb_list = get_animating_time_colors(6)
+            per_digit = [graphics.Color(*rgb) for rgb in rgb_list]
+
+        self.morphing_clock.opening_animation(self.matrix, time_color,
+                                              per_digit_colors=per_digit)
 
     def _startup_text_font(self, time_font, time_font_metrics, time_color):
         """Show startup animation for normal fonts."""

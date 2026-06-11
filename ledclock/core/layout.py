@@ -83,23 +83,28 @@ TEMP_HUMID_AREA = HEADER_AREA
 
 """Vertical layout with explicit bands and gaps (rows 0..63).
 
-Requested layout:
+Current layout (optimised for 40% taller morph digits):
   - Header (weather + temp/hum): rows 0..12  (13px)
   - Gap:                          row 13     (1px)
-  - Spacer:                       row 14     (1px, unused/minor bleed)
-  - Time band:                    rows 15..31 (17px)
-  - Gap:                          row 32     (1px)
-  - Date band:                    rows 33..48 (16px)
-  - Gap:                          row 49     (1px)
-  - Notification band:            rows 50..63 (14px)
+  - Time band:                    rows 14..34 (21px, segH=9)
+  - Gap:                          row 35     (1px)
+  - Date band:                    rows 36..51 (16px)
+  - Notification band:            rows 52..63 (12px)
+
+Note on descender safety:
+  - Header   (6x10, descent=2): baseline=9, bottom=11, fits 0..12 ✓
+  - Time     (segH=9, custom):  segment A at row 14, segment D at row 34 ✓
+  - Date     (7x13, descent=2): baseline=50, bottom=52 — reaches row 51 edge;
+    no clipping for "%d-%m-%Y" (numbers only). Text with g/j/p/q/y clips 1px.
+  - Notif    (6x10, descent=2): baseline=61, bottom=63, fits 52..63 ✓
 """
 
-# Time band (main clock) → rows 15..31
+# Time band (main clock) → rows 14..34 (3px taller for segH=9 digits)
 TIME_AREA = Area(
     x0=INNER_X0,              # 0
-    y0=15,
+    y0=14,
     width=INNER_WIDTH,        # 128 → x 0..127
-    height=17,                # y 15..31
+    height=21,                # y 14..34
 )
 
 # Time cleaning band (includes 1px buffer below TIME_AREA for stroke bleed)
@@ -107,23 +112,24 @@ TIME_CLEAN_AREA = Area(
     x0=INNER_X0,
     y0=TIME_AREA.y0,
     width=INNER_WIDTH,
-    height=TIME_AREA.height + 1,  # y 15..32
+    height=TIME_AREA.height + 1,  # y 14..35
 )
 
-# Date band → rows 34..49 (includes gap row to prevent descender ghosting)
+# Date band → rows 36..51 (shifted down 2px to make room for taller time)
 DATE_AREA = Area(
     x0=INNER_X0,              # 0
-    y0=34,
+    y0=36,
     width=INNER_WIDTH,        # 128 → x 0..127
-    height=16,                # y 34..49 (includes row 49 to clear descenders)
+    height=16,                # y 36..51
 )
 
-# Notification band (bottom inner band) → rows 50..63
+# Notification band (bottom inner band) → rows 52..63 (12px, removed gap row)
+# With 6x10 font (descent=2): baseline=61, bottom=63 — 1px breathing room at top.
 NOTIF_AREA = Area(
     x0=INNER_X0,              # 0
-    y0=50,
+    y0=52,
     width=INNER_WIDTH,        # 128 → x 0..127
-    height=14,                # y 50..63
+    height=12,                # y 52..63
 )
 
 

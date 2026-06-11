@@ -23,9 +23,9 @@ from .components.sound import SoundManager
 from .components.network import NetworkManager
 from .features.sensors.sht3x_sensor import SHT3XSensor
 from .features.notifications import NotificationType
-from .core.layout import HEADER_AREA, DATE_AREA, NOTIF_AREA, TIME_CLEAN_AREA, DISPLAY_WIDTH, clear_rect
+from .core.layout import HEADER_AREA, DATE_AREA, NOTIF_AREA, TIME_CLEAN_AREA, Area, fill_rect, clear_rect
 from .core.network import NetworkStatus
-from .core.ambient_colors import get_ambient_time_color_now, get_ambient_date_color_from_time
+from .core.ambient_colors import get_ambient_time_color_now, get_ambient_date_color_from_time, get_animating_time_colors, hsv_to_rgb
 from rgbmatrix import graphics
 
 
@@ -121,15 +121,28 @@ class LEDClock:
 
         return False
 
+    def _resolve_time_font(self) -> str:
+        """Resolve (family, size) into the actual font name to load.
+
+        When the family is 'morphing' we return 'morphing' directly;
+        otherwise we look up the font name in FONT_FAMILIES and store
+        it in time_font so all existing comparisons keep working.
+        """
+        family = self.settings.time_font_family
+        if family == "morphing":
+            return "morphing"
+        resolved = FontLoader.resolve_font_name(
+            family, self.settings.time_font_size,
+        )
+        # Keep time_font in sync with the resolved name
+        self.settings.time_font = resolved
+        return resolved
+
     def _load_fonts_and_colors(self):
         """Load fonts and colors based on current settings."""
-        if self.settings.time_font != "morphing":
-            if self._font_tracker["time"] != self.settings.time_font:
-                clear_rect(self.matrix, TIME_CLEAN_AREA)
-                self.fonts.time.font = FontLoader.load_font(self.settings.time_font)
-                self.fonts.time.metrics = FontLoader.get_font_metrics(self.settings.time_font)
-                self._font_tracker["time"] = self.settings.time_font
-        else:
+        current_time_font = self._resolve_time_font()
+
+        if current_time_font == "morphing":
             if self._font_tracker["time"] != "morphing":
                 clear_rect(self.matrix, TIME_CLEAN_AREA)
             self._font_tracker["time"] = "morphing"
@@ -146,6 +159,18 @@ class LEDClock:
                     self.settings.morph_flash_g,
                     self.settings.morph_flash_b,
                 ))
+        else:
+            if self._font_tracker["time"] != current_time_font:
+                # When switching from morphing clock (which can draw 1px above
+                # TIME_CLEAN_AREA due to stroke expansion), clear an extra row
+                # at the top to catch any leftover stroke-expanded pixels.
+                fill_rect(self.matrix,
+                    Area(TIME_CLEAN_AREA.x0, TIME_CLEAN_AREA.y0 - 1,
+                         TIME_CLEAN_AREA.width, TIME_CLEAN_AREA.height + 1),
+                    0, 0, 0)
+                self.fonts.time.font = FontLoader.load_font(current_time_font)
+                self.fonts.time.metrics = FontLoader.get_font_metrics(current_time_font)
+                self._font_tracker["time"] = current_time_font
 
         if self._font_tracker["date"] != self.settings.date_font:
             clear_rect(self.matrix, DATE_AREA)
@@ -175,9 +200,23 @@ class LEDClock:
                                 self.settings.time_color_g,
                                 self.settings.time_color_b)
 
-        if self.settings.date_ambient_mode:
+        date_color_mode = getattr(self.settings, "date_color_mode", "")
+        # Backward compat: if date_color_mode is empty, infer from legacy fields
+        if not date_color_mode:
+            if self.settings.date_color_animating:
+                date_color_mode = "rainbow"
+            elif self.settings.date_ambient_mode:
+                date_color_mode = "ambient"
+            else:
+                date_color_mode = "solid"
+
+        if date_color_mode == "rainbow":
+            date_color_tuple = (255, 255, 255)
+        elif date_color_mode == "ambient":
             date_color_tuple = get_ambient_date_color_from_time(time_color_tuple)
-        else:
+        elif date_color_mode == "match_time":
+            date_color_tuple = time_color_tuple
+        else:  # solid
             date_color_tuple = (self.settings.date_color_r,
                                 self.settings.date_color_g,
                                 self.settings.date_color_b)
@@ -217,6 +256,11 @@ class LEDClock:
                              refresh_seconds):
         """Calculate scroll offset for date text.
 
+        For "left" scroll: text enters smoothly from the right edge, scrolls
+        fully across, exits left, then wraps back to the right edge — no jumps.
+
+        For "bounce" scroll: text bounces back and forth within the display.
+
         Returns updated (date_offset, direction) tuple.
         """
         date_width = self.text_renderer.measure_text_width(date_str, self.fonts.date.font)
@@ -227,13 +271,13 @@ class LEDClock:
             scroll_speed = date_scroll_base_speed * self.settings.global_scroll_speed
             if self.settings.date_scroll_direction == "left":
                 elapsed = time.time() - date_scroll_start_time
-                total_distance = overflow
-                # Offset by display_width so text starts visible (not off-screen)
-                scroll_position = (elapsed * scroll_speed + display_width) % (total_distance + display_width)
-                if scroll_position < display_width:
-                    date_offset = display_width - scroll_position
-                else:
-                    date_offset = -(scroll_position - display_width)
+                # Total travel: enter from right (display_width) + scroll across
+                # full text width (date_width) until text exits completely left
+                total_travel = display_width + date_width
+                scroll_pos = (elapsed * scroll_speed) % total_travel
+                # Start at display_width (right edge, text about to enter),
+                # move to -date_width (text fully exited left)
+                date_offset = display_width - scroll_pos
             else:
                 step = scroll_speed * refresh_seconds
                 date_offset += direction * step
@@ -286,27 +330,83 @@ class LEDClock:
         has_internet = (network_status == NetworkStatus.CONNECTED)
         self.rtc_manager.update(has_internet)
 
-    def _update_notification_dim_color(self):
-        """Set notification dim color based on time color brightness."""
-        if self.time_color is None:
+    def _get_per_digit_colors(self):
+        """Return per-digit colours for animated/rainbow mode, or None."""
+        if (self.settings.time_color_animating
+                and not self.settings.time_ambient_mode
+                and self.settings.time_font == "morphing"):
+            rgb_list = get_animating_time_colors(6)
+            return [graphics.Color(*rgb) for rgb in rgb_list]
+        return None
+
+    def _update_date_rainbow(self, now):
+        """Update date rainbow colour synced to the hour (changes at hh:00:00)."""
+        date_color_mode = getattr(self.settings, "date_color_mode", "")
+        if not date_color_mode:
+            date_color_mode = "rainbow" if self.settings.date_color_animating else "solid"
+        if date_color_mode != "rainbow":
             return
-        dim_percent = getattr(self.settings, "notif_dim_percent", 10)
-        dim_percent = max(0, min(50, dim_percent))
-        scale = (100 - dim_percent) / 100.0
-        dim_r = int(self.time_color.red * scale)
-        dim_g = int(self.time_color.green * scale)
-        dim_b = int(self.time_color.blue * scale)
-        self.notification_manager.persistent_status_color = (dim_r, dim_g, dim_b)
+        hue = (now.hour % 12) / 12.0
+        rgb = hsv_to_rgb(hue, 0.85, 0.85)
+        new_color = graphics.Color(*rgb)
+        if not self.date_color or (
+            self.date_color.red != new_color.red or
+            self.date_color.green != new_color.green or
+            self.date_color.blue != new_color.blue
+        ):
+            self.date_color = new_color
+            self.display._last_drawn_date_str = ""
+
+    def _update_notification_color(self):
+        """Set notification colour based on selected colour mode."""
+        mode = getattr(self.settings, "notif_color_mode", "match_time_dimmed")
+
+        if mode == "match_time_dimmed":
+            if self.time_color is None:
+                return
+            dim_percent = getattr(self.settings, "notif_dim_percent", 10)
+            dim_percent = max(0, min(50, dim_percent))
+            scale = (100 - dim_percent) / 100.0
+            dim_r = int(self.time_color.red * scale)
+            dim_g = int(self.time_color.green * scale)
+            dim_b = int(self.time_color.blue * scale)
+            self.notification_manager.persistent_status_color = (dim_r, dim_g, dim_b)
+
+        elif mode == "ambient":
+            if self.time_color is None:
+                return
+            self.notification_manager.persistent_status_color = (
+                self.time_color.red, self.time_color.green, self.time_color.blue
+            )
+
+        elif mode == "solid":
+            self.notification_manager.persistent_status_color = (
+                self.settings.notif_color_r,
+                self.settings.notif_color_g,
+                self.settings.notif_color_b,
+            )
+
+        elif mode == "rainbow":
+            display_text = ""
+            nm = self.notification_manager
+            display_text = getattr(nm, 'notification_message', '') or getattr(nm, 'persistent_status', '') or ''
+            if display_text:
+                text_hash = hash(display_text)
+                hue = ((text_hash % 10000) / 10000.0)
+                rgb = hsv_to_rgb(hue, 0.85, 0.75)
+                self.notification_manager.persistent_status_color = rgb
 
     def _render_frame(self, now, time_str, date_str, date_offset, sleep_mode_active):
         """Draw the current frame — sleep mode shows only time."""
+        per_digit_colors = self._get_per_digit_colors()
         if sleep_mode_active:
             clear_rect(self.matrix, HEADER_AREA)
             clear_rect(self.matrix, DATE_AREA)
             clear_rect(self.matrix, NOTIF_AREA)
             self.display.draw_time_only(now, time_str, self.fonts.time.font,
                                         self.fonts.time.metrics, self.time_color,
-                                        self.morphing_clock)
+                                        self.morphing_clock,
+                                        per_digit_colors=per_digit_colors)
         else:
             self._draw_header(now)
             self.display.draw_time_and_date(
@@ -314,12 +414,13 @@ class LEDClock:
                 self.fonts.time.font, self.fonts.time.metrics, self.time_color,
                 self.fonts.date.font, self.fonts.date.metrics, self.date_color,
                 self.morphing_clock,
+                per_digit_colors=per_digit_colors,
             )
             self.notification_manager.draw(
                 settings_updated_at=getattr(self.settings, "last_updated_at", 0.0),
             )
 
-    def run(self, refresh_seconds: float = 0.1) -> None:
+    def run(self, refresh_seconds: float = 0.067) -> None:
         """Main render loop."""
         try:
             self.animations.run_startup_animation(
@@ -357,8 +458,9 @@ class LEDClock:
                         self._load_fonts_and_colors()
                         last_settings_update = current_settings_update
 
+                    self._update_date_rainbow(now)
                     self.sound_manager.update_buzzer_state()
-                    self._update_notification_dim_color()
+                    self._update_notification_color()
                     self.events.update()
                     self.sound_manager.update(now)
 
@@ -448,15 +550,6 @@ class LEDClock:
 
         self._last_header_display_type = display_type
         self._last_smart_weather_index = current_smart_index
-
-        # Draw subtle separator line between header and time band (row 13)
-        # Only redraw when header content actually changes, not every frame
-        if header_changed or transition_progress >= 0:
-            separator_y = 13
-            separator_brightness = 8
-            for x in range(0, DISPLAY_WIDTH):
-                self.matrix.SetPixel(x, separator_y, separator_brightness,
-                                    separator_brightness, separator_brightness)
 
     def cleanup(self) -> None:
         """Clear the matrix and perform any future cleanup actions."""

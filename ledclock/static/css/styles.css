@@ -257,8 +257,16 @@ label {
   color: var(--text);
   font-size: 0.85rem;
   margin: 0.5rem 0 0 0;
-  opacity: 0.85;
+  opacity: 0.9;
   line-height: 1.5;
+}
+
+/* Radio button labels (inline) */
+.field input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: var(--accent);
 }
 
 /* Input Styles */
@@ -272,6 +280,24 @@ input[type="range"] {
   margin: 0.5rem 0;
 }
 
+/* Active track fill (filled portion of the slider) */
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+}
+
+input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: #333;
+}
+
+input[type="range"]::-moz-range-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--primary);
+}
+
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
@@ -281,6 +307,7 @@ input[type="range"]::-webkit-slider-thumb {
   background: var(--primary);
   cursor: pointer;
   transition: all 0.2s ease;
+  margin-top: -5px; /* Center thumb on track */
 }
 
 input[type="range"]::-webkit-slider-thumb:hover {
@@ -308,6 +335,12 @@ input[type="range"]:disabled {
   cursor: not-allowed;
 }
 
+/* Focus-visible ring for keyboard users */
+input[type="range"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
 select {
   width: 100%;
   padding: 0.6rem;
@@ -323,6 +356,11 @@ select {
 select:focus {
   outline: none;
   border-color: var(--accent);
+}
+
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 input[type="number"],
@@ -348,6 +386,14 @@ textarea:focus {
   border-color: var(--accent);
 }
 
+input[type="number"]:focus-visible,
+input[type="text"]:focus-visible,
+input[type="password"]:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
 textarea {
   resize: vertical;
   min-height: 100px;
@@ -361,6 +407,12 @@ input[type="checkbox"] {
   cursor: pointer;
   margin-right: 0.5rem;
   vertical-align: middle;
+}
+
+input[type="checkbox"]:focus-visible,
+input[type="radio"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* Color Picker */
@@ -390,7 +442,7 @@ input[type="color"] {
   text-align: center;
 }
 
-/* Font Size Selector */
+/* Font Size Selector (legacy) */
 .font-size-selector {
   display: flex;
   gap: 0.5rem;
@@ -403,6 +455,30 @@ input[type="color"] {
 
 .font-size-selector select:first-child {
   flex: 2;
+}
+
+/* Font Family + Size Selector (v2) */
+.font-family-selector {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.font-family-selector .family-select {
+  flex: 2;
+}
+
+.font-family-selector .size-select {
+  flex: 1;
+  min-width: 100px;
+}
+
+/* Focus-visible ring for all interactive controls */
+button:focus-visible,
+.nav-btn:focus-visible,
+.section-header:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
 
 /* Buttons */
@@ -452,11 +528,13 @@ button[type="submit"]:hover {
   background: linear-gradient(135deg, #ffd700, var(--warning));
 }
 
-#restart-clock {
+#restart-clock,
+#reboot-pi {
   background: linear-gradient(135deg, #ff4444, #cc0000);
 }
 
-#restart-clock:hover {
+#restart-clock:hover,
+#reboot-pi:hover {
   background: linear-gradient(135deg, #ff6666, #ff4444);
 }
 

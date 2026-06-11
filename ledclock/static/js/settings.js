@@ -106,8 +106,19 @@ async function loadSettings() {
   const dimPercent = data.notif_dim_percent !== undefined ? data.notif_dim_percent : 10;
   document.getElementById('notif_dim_percent').value = dimPercent;
   document.getElementById('notif_dim_percent-value').textContent = dimPercent + '%';
+  
+  // Load notif color (new)
+  const notifColor = rgbToHex(data.notif_color_r !== undefined ? data.notif_color_r : 255,
+                               data.notif_color_g !== undefined ? data.notif_color_g : 255,
+                               data.notif_color_b !== undefined ? data.notif_color_b : 255);
+  const notifColorInput = document.getElementById('notif_color');
+  if (notifColorInput) {
+    notifColorInput.value = notifColor;
+    updateColorPreview('notif_color', notifColor);
+  }
   document.getElementById('show_seconds').checked = data.show_seconds;
-  document.getElementById('time_font').value = data.time_font;
+  document.getElementById('time_font_family').value = data.time_font_family || 'morphing';
+  document.getElementById('time_font_size').value = data.time_font_size || 'large';
   document.getElementById('morph_stroke_width').value = data.morph_stroke_width;
   
   // Load morph animation settings
@@ -174,9 +185,24 @@ async function loadSettings() {
   // Weather header toggle
   document.getElementById('weather_enabled').checked = data.weather_enabled || false;
   
-  // Load ambient mode
-  document.getElementById('time_ambient_mode').checked = data.time_ambient_mode || false;
-  document.getElementById('date_ambient_mode').checked = data.date_ambient_mode || false;
+  // Load time color mode (radio buttons)
+  if (data.time_ambient_mode) {
+    document.getElementById('time_mode_ambient').checked = true;
+  } else if (data.time_color_animating) {
+    document.getElementById('time_mode_rainbow').checked = true;
+  } else {
+    document.getElementById('time_mode_solid').checked = true;
+  }
+  
+  // Load date color mode (radio buttons)
+  const dateMode = data.date_color_mode || (data.date_color_animating ? 'rainbow' : data.date_ambient_mode ? 'ambient' : 'match_time');
+  const dateRadio = document.querySelector('input[name="date_color_mode"][value="' + dateMode + '"]');
+  if (dateRadio) dateRadio.checked = true;
+  
+  // Load notif color mode (radio buttons)
+  const notifMode = data.notif_color_mode || 'match_time_dimmed';
+  const notifRadio = document.querySelector('input[name="notif_color_mode"][value="' + notifMode + '"]');
+  if (notifRadio) notifRadio.checked = true;
   
   // Load colors
   const timeColor = rgbToHex(data.time_color_r, data.time_color_g, data.time_color_b);
@@ -186,8 +212,8 @@ async function loadSettings() {
   updateColorPreview('time_color', timeColor);
   updateColorPreview('date_color', dateColor);
   
-  // Update ambient mode UI
-  updateAmbientModeUI();
+  // Update color UI (exclusivity for all modes)
+  updateColorUI();
   
   // Load weather service settings
   const weatherService = data.weather_service || 'manual';
@@ -241,20 +267,28 @@ function updateColorPreview(id, color) {
   preview.style.color = brightness > 128 ? '#000' : '#fff';
 }
 
-// Show/hide morph stroke width selector
-function updateMorphStrokeVisibility() {
-  const timeFont = document.getElementById('time_font').value;
+// Show/hide morph controls & size selector based on font family
+function updateFontControls() {
+  const family = document.getElementById('time_font_family').value;
   const morphControls = document.getElementById('morph-controls');
+  const sizeSelect = document.getElementById('time_font_size');
   const showSecondsCheckbox = document.getElementById('show_seconds');
 
-  if (timeFont === 'morphing') {
+  if (family === 'morphing') {
     morphControls.style.display = 'block';
+    sizeSelect.style.display = 'none';
     showSecondsCheckbox.disabled = true;
     showSecondsCheckbox.checked = true;
   } else {
     morphControls.style.display = 'none';
+    sizeSelect.style.display = '';
     showSecondsCheckbox.disabled = false;
   }
+}
+
+// Alias for backward compat
+function updateMorphStrokeVisibility() {
+  updateFontControls();
 }
 
 // Enable/disable auto-brightness controls
@@ -281,33 +315,30 @@ function updateAutoBrightnessControls() {
   }
 }
 
-// Show/hide time and date color pickers based on ambient mode
-function updateAmbientModeUI() {
-  const timeAmbientModeEnabled = document.getElementById('time_ambient_mode').checked;
-  const dateAmbientModeEnabled = document.getElementById('date_ambient_mode').checked;
-  const timeColorField = document.getElementById('time_color_field');
-  const dateColorField = document.getElementById('date_color_field');
-  
-  // Time color field behavior
-  if (timeAmbientModeEnabled) {
-    timeColorField.style.opacity = '0.5';
-    timeColorField.style.pointerEvents = 'none';
-    document.getElementById('time_color').disabled = true;
-  } else {
-    timeColorField.style.opacity = '1';
-    timeColorField.style.pointerEvents = 'auto';
-    document.getElementById('time_color').disabled = false;
+// Dim/enable a color field and picker based on whether the given mode is selected
+function _setFieldExclusivity(modeRadioName, solidValue, fieldId, inputId) {
+  const checked = document.querySelector('input[name="' + modeRadioName + '"]:checked');
+  const isSolid = checked && checked.value === solidValue;
+  const field = document.getElementById(fieldId);
+  const input = document.getElementById(inputId);
+  if (field) {
+    field.style.opacity = isSolid ? '1' : '0.5';
+    field.style.pointerEvents = isSolid ? 'auto' : 'none';
   }
-  
-  // Date color field behavior
-  if (dateAmbientModeEnabled) {
-    dateColorField.style.opacity = '0.5';
-    dateColorField.style.pointerEvents = 'none';
-    document.getElementById('date_color').disabled = true;
-  } else {
-    dateColorField.style.opacity = '1';
-    dateColorField.style.pointerEvents = 'auto';
-    document.getElementById('date_color').disabled = false;
+  if (input) input.disabled = !isSolid;
+}
+
+// Update all color field exclusivity (show/hide pickers based on radio selection)
+function updateColorUI() {
+  _setFieldExclusivity('time_color_mode', 'solid', 'time_color_field', 'time_color');
+  _setFieldExclusivity('date_color_mode', 'solid', 'date_color_field', 'date_color');
+  _setFieldExclusivity('notif_color_mode', 'solid', 'notif_color_field', 'notif_color');
+  // Notification dimming slider: show only when match_time_dimmed is selected
+  const notifMode = document.querySelector('input[name="notif_color_mode"]:checked');
+  const dimField = document.getElementById('notif_dim_field');
+  if (dimField) {
+    const isDimmed = notifMode && notifMode.value === 'match_time_dimmed';
+    dimField.style.display = isDimmed ? 'block' : 'none';
   }
 }
 
@@ -344,6 +375,12 @@ function bindLiveLabels() {
   document.getElementById('date_color').addEventListener('input', (e) => {
     updateColorPreview('date_color', e.target.value);
   });
+  const notifColorEl = document.getElementById('notif_color');
+  if (notifColorEl) {
+    notifColorEl.addEventListener('input', (e) => {
+      updateColorPreview('notif_color', e.target.value);
+    });
+  }
 
   // Morph speed slider label
   const morphSpeedInput = document.getElementById('morph_speed');
@@ -355,15 +392,16 @@ function bindLiveLabels() {
     });
   }
 
-  // Font selection
-  document.getElementById('time_font').addEventListener('change', updateMorphStrokeVisibility);
+  // Font family selection
+  document.getElementById('time_font_family').addEventListener('change', updateFontControls);
   
   // Auto-brightness controls
   document.getElementById('auto_brightness').addEventListener('change', updateAutoBrightnessControls);
   
-  // Ambient mode toggles
-  document.getElementById('time_ambient_mode').addEventListener('change', updateAmbientModeUI);
-  document.getElementById('date_ambient_mode').addEventListener('change', updateAmbientModeUI);
+  // All color mode radio buttons (time, date, notif)
+  document.querySelectorAll('input[name="time_color_mode"], input[name="date_color_mode"], input[name="notif_color_mode"]').forEach(radio => {
+    radio.addEventListener('change', updateColorUI);
+  });
 }
 
 // Debounce guard — prevent concurrent save requests
@@ -383,6 +421,12 @@ async function saveSettings(evt) {
   
   const timeColor = hexToRgb(document.getElementById('time_color').value);
   const dateColor = hexToRgb(document.getElementById('date_color').value);
+  const timeColorMode = document.querySelector('input[name="time_color_mode"]:checked').value;
+  const dateColorMode = document.querySelector('input[name="date_color_mode"]:checked').value;
+  const notifColorMode = document.querySelector('input[name="notif_color_mode"]:checked').value;
+  
+  const notifColorEl = document.getElementById('notif_color');
+  const notifColor = notifColorEl ? hexToRgb(notifColorEl.value) : { r: 255, g: 255, b: 255 };
   
   const payload = {
     use_24h: document.getElementById('use_24h').checked,
@@ -395,7 +439,22 @@ async function saveSettings(evt) {
     global_scroll_speed: parseFloat(document.getElementById('global_scroll_speed').value),
     space_width_adjust: parseInt(document.getElementById('space_width_adjust').value, 10),
     show_seconds: document.getElementById('show_seconds').checked,
-    time_font: document.getElementById('time_font').value,
+    time_font_family: document.getElementById('time_font_family').value,
+    time_font_size: document.getElementById('time_font_size').value,
+    // Resolve the actual font name on the client so the server has it immediately
+    time_font: (function() {
+      const f = document.getElementById('time_font_family').value;
+      if (f === 'morphing') return 'morphing';
+      // Map (family, size) → font name — keep in sync with FONT_FAMILIES in font_loader.py
+      const map = {
+        'standard': { 'large': '10x20', 'medium': '8x13' },
+        'compact':  { 'large': '9x18',  'medium': '7x13' },
+        'bold':     { 'large': '9x18B', 'medium': '7x13B' },
+        'italic':   { 'large': '8x13O', 'medium': '7x13O' },
+      };
+      const s = document.getElementById('time_font_size').value;
+      return (map[f] && map[f][s]) || '10x20';
+    })(),
     morph_stroke_width: parseInt(document.getElementById('morph_stroke_width').value, 10),
     // Slider 1→0.080s (very slow, ~0.6s per digit), 10→0.008s (very fast)
     morph_speed: parseFloat(((11 - document.getElementById('morph_speed').value) * 0.008).toFixed(3)),
@@ -416,14 +475,21 @@ async function saveSettings(evt) {
     festivals_csv: document.getElementById('festivals_csv').value,
     show_regular_events: document.getElementById('show_regular_events').checked,
     show_special_events: document.getElementById('show_special_events').checked,
-    time_ambient_mode: document.getElementById('time_ambient_mode').checked,
-    date_ambient_mode: document.getElementById('date_ambient_mode').checked,
+    time_ambient_mode: timeColorMode === 'ambient',
+    date_color_mode: dateColorMode,
+    date_ambient_mode: dateColorMode === 'ambient',
+    date_color_animating: dateColorMode === 'rainbow',
+    time_color_animating: timeColorMode === 'rainbow',
+    notif_color_mode: notifColorMode,
     time_color_r: timeColor.r,
     time_color_g: timeColor.g,
     time_color_b: timeColor.b,
     date_color_r: dateColor.r,
     date_color_g: dateColor.g,
     date_color_b: dateColor.b,
+    notif_color_r: notifColor.r,
+    notif_color_g: notifColor.g,
+    notif_color_b: notifColor.b,
 
     // Notification dimming
     notif_dim_percent: parseInt(document.getElementById('notif_dim_percent').value || '10', 10),
@@ -500,23 +566,47 @@ async function resetDefaults() {
   }
 }
 
-// Restart the clock system
+// Restart only the ledclock service (does NOT reboot the Pi)
 async function restartClock() {
-  if (!confirm('Are you sure you want to restart the clock? This will reboot the entire system.')) {
+  if (!confirm('Are you sure you want to restart the clock service? The clock will briefly restart while WiFi stays connected.')) {
     return;
   }
-  
-  document.getElementById('status').textContent = 'Restarting clock... Please wait.';
-  
+
+  const statusEl = document.getElementById('status');
+  statusEl.textContent = 'Restarting clock service...';
+
+  try {
+    const res = await fetch('/api/restart-clock', { method: 'POST' });
+    if (res.ok) {
+      statusEl.textContent = '✅ Clock service restart initiated. Page will reload shortly.';
+      setTimeout(() => location.reload(), 5000);
+    } else {
+      const data = await res.json().catch(() => ({}));
+      statusEl.textContent = '❌ Failed to restart clock: ' + (data.error || res.status);
+    }
+  } catch (error) {
+    statusEl.textContent = 'Error: Unable to connect to the server.';
+  }
+}
+
+// Reboot the entire Pi system
+async function rebootPi() {
+  if (!confirm('⚠️ Are you sure you want to reboot the entire Pi? All services including WiFi will restart.')) {
+    return;
+  }
+
+  const statusEl = document.getElementById('status');
+  statusEl.textContent = 'Rebooting Pi... Please wait. The page will reload automatically after reboot.';
+
   try {
     const res = await fetch('/api/reboot-pi', { method: 'POST' });
     if (res.ok) {
-      document.getElementById('status').textContent = 'Clock restart initiated. System will restart shortly.';
+      statusEl.textContent = 'Pi reboot initiated. System will restart shortly.';
     } else {
-      document.getElementById('status').textContent = 'Failed to initiate clock restart.';
+      statusEl.textContent = 'Failed to initiate Pi reboot.';
     }
   } catch (error) {
-    document.getElementById('status').textContent = 'Error: Unable to connect to the server.';
+    statusEl.textContent = 'Error: Unable to connect to the server.';
   }
 }
 
@@ -669,6 +759,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('settings-form').addEventListener('submit', saveSettings);
   document.getElementById('reset-defaults').addEventListener('click', resetDefaults);
   document.getElementById('restart-clock').addEventListener('click', restartClock);
+  document.getElementById('reboot-pi').addEventListener('click', rebootPi);
   
   // Weather service event listeners
   document.getElementById('weather_enabled').addEventListener('change', updateWeatherServiceUI);

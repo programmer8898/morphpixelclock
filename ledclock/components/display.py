@@ -47,11 +47,18 @@ class Display:
         """Draw text without any effects - clean, sharp rendering."""
         graphics.DrawText(self.matrix, font, x, y, color, text)
 
-    def draw_time_and_date(self, now, time_str, date_str, date_offset_x, time_font, time_font_metrics, time_color, date_font, date_font_metrics, date_color, morphing_clock):
-        """Draw the current time and date."""
+    def draw_time_and_date(self, now, time_str, date_str, date_offset_x, time_font, time_font_metrics, time_color, date_font, date_font_metrics, date_color, morphing_clock, per_digit_colors=None):
+        """Draw the current time and date.
+
+        Args:
+            per_digit_colors: Optional list of 6 ``graphics.Color`` objects for
+                              animated / rainbow colour mode.
+        """
         if self.settings.time_font == "morphing":
             morphing_clock.set_time(time_str, self.matrix, time_color)
             morphing_clock.update()
+            if per_digit_colors:
+                morphing_clock.set_per_digit_colors(per_digit_colors)
             morphing_clock.draw(self.matrix, time_color)
         else:
             clear_rect(self.matrix, TIME_CLEAN_AREA)
@@ -87,11 +94,13 @@ class Display:
             self._last_drawn_brightness = current_brightness
             self._last_settings_updated_at = current_settings_updated_at
     
-    def draw_time_only(self, now, time_str, time_font, time_font_metrics, time_color, morphing_clock):
+    def draw_time_only(self, now, time_str, time_font, time_font_metrics, time_color, morphing_clock, per_digit_colors=None):
         """Draw only the time (for sleep mode)."""
         if self.settings.time_font == "morphing":
             morphing_clock.set_time(time_str, self.matrix, time_color)
             morphing_clock.update()
+            if per_digit_colors:
+                morphing_clock.set_per_digit_colors(per_digit_colors)
             morphing_clock.draw(self.matrix, time_color)
         else:
             clear_rect(self.matrix, TIME_CLEAN_AREA)
