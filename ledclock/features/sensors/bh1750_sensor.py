@@ -73,6 +73,7 @@ class BH1750Sensor:
         self.error_message: Optional[str] = None
         self._last_logged_error: Optional[str] = None  # Debounce repeated error logs
         self._last_lux_for_brightness: Optional[float] = None
+        self._failure_cooldown_until: float = 0.0  # Don't retry before this time
 
         if self.use_dummy:
             logging.warning("BH1750Sensor running in dummy mode by request.")
@@ -98,7 +99,10 @@ class BH1750Sensor:
     def read_sensor(self) -> Optional[float]:
         '''
         Read light level from BH1750 sensor.
-        
+
+        The RGB matrix DMA timing can cause transient I2C failures.
+        Retries up to 3 times with a short delay to recover.
+
         Returns:
             Light level in lux, or None on read failure
         '''
@@ -108,33 +112,43 @@ class BH1750Sensor:
         if self.sensor is None:
             # Initialization failed earlier; keep using cached value
             return None
-        
-        try:
-            # Read light level from sensor
-            light_level = self.sensor.lux
-            
-            # Validate reading (BH1750 range: 1-65535 lux)
-            if light_level is not None and 0 <= light_level <= 65535:
-                # Clear previous error state on successful read
-                self.error_message = None
-                self._last_logged_error = None
-                return light_level
-            else:
-                msg = f"BH1750 reading out of range: {light_level}"
-                # Log only when message changes to avoid flooding
-                if msg != self._last_logged_error:
-                    logging.warning(msg)
-                    self._last_logged_error = msg
-                self.error_message = msg
-                return None
-            
-        except Exception as e:
-            msg = f"Error reading BH1750 sensor: {e}"
-            if msg != self._last_logged_error:
-                logging.error(msg)
-                self._last_logged_error = msg
-            self.error_message = msg
-            return None
+
+        max_retries = 3
+        last_exception = None
+
+        for attempt in range(max_retries):
+            try:
+                # Read light level from sensor
+                light_level = self.sensor.lux
+
+                # Validate reading (BH1750 range: 1-65535 lux)
+                if light_level is not None and 0 <= light_level <= 65535:
+                    # Clear previous error state on successful read
+                    self.error_message = None
+                    self._last_logged_error = None
+                    return light_level
+                else:
+                    msg = f"BH1750 reading out of range: {light_level}"
+                    # Log only when message changes to avoid flooding
+                    if msg != self._last_logged_error:
+                        logging.warning(msg)
+                        self._last_logged_error = msg
+                    self.error_message = msg
+                    return None
+
+            except Exception as e:
+                last_exception = e
+                if attempt < max_retries - 1:
+                    time.sleep(0.02)  # 20 ms — enough for DMA to release I2C
+                    continue
+
+        # All retries exhausted — log the error once
+        msg = f"Error reading BH1750 sensor: {last_exception}"
+        if msg != self._last_logged_error:
+            logging.error(msg)
+            self._last_logged_error = msg
+        self.error_message = msg
+        return None
     
     def get_light_level(self) -> float:
         '''
@@ -150,15 +164,24 @@ class BH1750Sensor:
         
         # Check if we should read from sensor
         if current_time - self.last_read_time >= self.READ_INTERVAL:
+            # Cooldown after a failure: don't hammer the sensor while it
+            # may be locked up, which makes lockups last longer.
+            if current_time < self._failure_cooldown_until:
+                return self.cached_light_level
+
             if not self.use_dummy:
                 light_level = self.read_sensor()
-                
+
                 if light_level is not None:
                     # Update cache with new reading
                     self.cached_light_level = light_level
                     self.last_read_time = current_time
+                    self._failure_cooldown_until = 0.0
                 else:
                     logging.warning("Using cached light level due to read failure")
+                    # Cooldown: don't probe again for 30 seconds
+                    self._failure_cooldown_until = current_time + 30.0
+                    self.last_read_time = current_time
             else:
                 # Update timestamp even for dummy mode
                 self.last_read_time = current_time

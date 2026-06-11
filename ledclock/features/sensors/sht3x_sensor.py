@@ -53,6 +53,10 @@ class SHT3XSensor:
         
         self.error_message: Optional[str] = None
         self._last_logged_error: Optional[str] = None
+
+        # Cooldown after a read failure so we don't hammer the sensor
+        # with repeated attempts (which can make transient I2C issues worse).
+        self._failure_cooldown_until: float = 0.0
         
         if self.use_dummy:
             logging.warning("SHT3XSensor running in dummy mode by request.")
@@ -77,44 +81,58 @@ class SHT3XSensor:
     
     def read_sensor(self) -> Optional[Tuple[float, float]]:
         """Read temperature and humidity from SHT3X sensor.
-        
+
+        Retries up to 3 times for transient I2C glitches (e.g. from
+        RGB-matrix DMA timing interference).
+
         Returns:
             Tuple of (temperature_celsius, humidity_percent), or None on failure
         """
         if self.use_dummy:
             return None
-        
+
         if self.sensor is None:
             return None
-        
-        try:
-            # Read temperature and humidity
-            temperature = self.sensor.temperature
-            humidity = self.sensor.relative_humidity
-            
-            # Validate readings
-            # SHT3X range: -40°C to +125°C, 0% to 100% RH
-            if temperature is not None and -40 <= temperature <= 125:
-                if humidity is not None and 0 <= humidity <= 100:
-                    # Clear previous error state on successful read
-                    self.error_message = None
-                    self._last_logged_error = None
-                    return (temperature, humidity)
-            
-            msg = f"SHT3X reading out of range: {temperature}°C, {humidity}%"
-            if msg != self._last_logged_error:
-                logging.warning(msg)
-                self._last_logged_error = msg
-            self.error_message = msg
-            return None
-            
-        except Exception as e:
-            msg = f"Error reading SHT3X sensor: {e}"
-            if msg != self._last_logged_error:
-                logging.error(msg)
-                self._last_logged_error = msg
-            self.error_message = msg
-            return None
+
+        max_retries = 3
+        last_exception = None
+
+        for attempt in range(max_retries):
+            try:
+                # Read temperature and humidity
+                temperature = self.sensor.temperature
+                humidity = self.sensor.relative_humidity
+
+                # Validate readings
+                # SHT3X range: -40°C to +125°C, 0% to 100% RH
+                if temperature is not None and -40 <= temperature <= 125:
+                    if humidity is not None and 0 <= humidity <= 100:
+                        # Clear previous error state on successful read
+                        self.error_message = None
+                        self._last_logged_error = None
+                        return (temperature, humidity)
+
+                # Out-of-range — not a transient I2C issue; report immediately
+                msg = f"SHT3X reading out of range: {temperature}°C, {humidity}%"
+                if msg != self._last_logged_error:
+                    logging.warning(msg)
+                    self._last_logged_error = msg
+                self.error_message = msg
+                return None
+
+            except Exception as e:
+                last_exception = e
+                if attempt < max_retries - 1:
+                    time.sleep(0.02)  # 20 ms — enough for DMA to release I2C
+                    continue
+
+        # All retries exhausted — log the error once
+        msg = f"Error reading SHT3X sensor: {last_exception}"
+        if msg != self._last_logged_error:
+            logging.error(msg)
+            self._last_logged_error = msg
+        self.error_message = msg
+        return None
     
     def get_temperature_humidity(self) -> Tuple[float, float]:
         """Get current temperature and humidity.
@@ -129,18 +147,28 @@ class SHT3XSensor:
         
         # Check if we should read from sensor
         if current_time - self.last_read_time >= self.READ_INTERVAL:
+            # Enforce a 30-second cooldown after a failure so we don't
+            # hammer the sensor with repeated attempts while it is
+            # locked up (which makes the lockup last longer).
+            if current_time < self._failure_cooldown_until:
+                return (self.cached_temperature, self.cached_humidity)
+
             if not self.use_dummy:
                 reading = self.read_sensor()
-                
+
                 if reading is not None:
                     temperature, humidity = reading
                     # Update cache with new readings
                     self.cached_temperature = temperature
                     self.cached_humidity = humidity
                     self.last_read_time = current_time
+                    self._failure_cooldown_until = 0.0
                     logging.debug(f"SHT3X: {temperature:.1f}°C, {humidity:.1f}%")
                 else:
                     logging.warning("Using cached SHT3X values due to read failure")
+                    # Cooldown: don't probe again for 30 seconds
+                    self._failure_cooldown_until = current_time + 30.0
+                    self.last_read_time = current_time
             else:
                 # Update timestamp even for dummy mode
                 self.last_read_time = current_time
